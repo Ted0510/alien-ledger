@@ -47,15 +47,24 @@ function toast(msg){
 function growBars(){ requestAnimationFrame(() => requestAnimationFrame(() =>
   document.querySelectorAll('[data-w]').forEach(i => { i.style.width = i.dataset.w; }))); }
 
-/* 预算月：每月 7 号开始 */
+/* 预算月：从发薪日开始（默认 7 号，可在首页「调整」） */
 function budgetMonthStart(){
-  const d = new Date(), y = d.getFullYear(), m = d.getMonth();
+  const o = store.get('budgetStart', null), d = new Date(today() + 'T00:00:00');
+  if (o){
+    let s = new Date(o + 'T00:00:00');
+    if (s <= d){
+      while (new Date(s.getFullYear(), s.getMonth()+1, s.getDate()) <= d) s = new Date(s.getFullYear(), s.getMonth()+1, s.getDate());
+      return s;
+    }
+  }
+  const y = d.getFullYear(), m = d.getMonth();
   const s = new Date(y, m, BUDGET_START_DAY);
   return d < s ? new Date(y, m-1, BUDGET_START_DAY) : s;
 }
+function budgetMonthEnd(){ const s = budgetMonthStart(); return new Date(s.getFullYear(), s.getMonth()+1, s.getDate()); }
 function inBudgetMonth(dateStr){
   const s = budgetMonthStart(), d = new Date(dateStr + 'T00:00:00');
-  const e = new Date(s.getFullYear(), s.getMonth()+1, BUDGET_START_DAY);
+  const e = budgetMonthEnd();
   return d >= s && d < e;
 }
 function monthSpend(cat){
@@ -1090,8 +1099,7 @@ function renderHotbar(left, daysLeft){
   if (records.some(r => r.category === '工资' && inBudgetMonth(r.date))){ set('hbPay', '✓'); if (cd) cd.style.background = 'none'; }
   else {
     const now = new Date(today() + 'T00:00:00');
-    let pd = new Date(now.getFullYear(), now.getMonth(), BUDGET_START_DAY);
-    if (now >= pd) pd = new Date(now.getFullYear(), now.getMonth() + 1, BUDGET_START_DAY);
+    const pd = budgetMonthEnd();
     const dd = Math.round((pd - now) / 86400000);
     set('hbPay', dd + 'd');
     if (cd) cd.style.background = `conic-gradient(rgba(0,0,0,.62) ${Math.min(360, dd / 30 * 360)}deg, transparent 0)`;
@@ -1108,7 +1116,7 @@ function renderGame(left, total){
   if ($('hudLv')) $('hudLv').textContent = 'LV ' + lv;
   if ($('hudXp')) $('hudXp').style.width = (xp % 100) + '%';
   if ($('hudStreak')) $('hudStreak').textContent = '🔥' + streakDays();
-  const s = budgetMonthStart(), end = new Date(s.getFullYear(), s.getMonth()+1, BUDGET_START_DAY);
+  const s = budgetMonthStart(), end = budgetMonthEnd();
   const daysLeft = Math.max(1, Math.ceil((end - new Date(today() + 'T00:00:00')) / 86400000));
   const allow = Math.max(0, left + dailyToday()) / daysLeft;
   const ratio = allow > 0 ? Math.max(0, 1 - dailyToday() / allow) : 0;
@@ -1152,14 +1160,20 @@ function tipOfDay(){ const pool = TIPS.slice(0, Math.min(TIPS.length, 6 + 2 * fa
 function renderHome(){
   if (!$('remain')) return;
   const s = budgetMonthStart();
-  if ($('monthLabel')) $('monthLabel').textContent = `预算月：${s.getMonth()+1}/${s.getDate()} 起`;
+  if ($('monthLabel')) $('monthLabel').innerHTML = `预算月：${s.getMonth()+1}/${s.getDate()} 起 <button class="pill" id="bmAdjust" style="margin-left:6px;padding:2px 10px">调整</button><input type="date" id="bmDate" style="position:absolute;opacity:0;width:0;height:0">`;
+  const bd = $('bmDate'), ba = $('bmAdjust');
+  if (bd && ba){
+    bd.value = `${s.getFullYear()}-${pad(s.getMonth()+1)}-${pad(s.getDate())}`;
+    ba.onclick = () => { try{ bd.showPicker(); }catch(e){ bd.click(); } };
+    bd.onchange = () => { if (!bd.value) return; store.set('budgetStart', bd.value); toast('预算月改成从 ' + bd.value.slice(5).replace('-', '/') + ' 开始'); renderHome(); if (curPage === 'log') renderLog(); };
+  }
   const total = DAILY_CATS.reduce((a, c) => a + DAILY_BUDGET[c], 0);
   const spent = DAILY_CATS.reduce((a, c) => a + monthSpend(c), 0);
   const left = total - spent;
   $('remain').textContent = money(left);
   $('remain').style.color = left < 0 ? 'var(--bad)' : 'var(--neon)';
 
-  const end = new Date(s.getFullYear(), s.getMonth()+1, BUDGET_START_DAY);
+  const end = budgetMonthEnd();
   const daysLeft = Math.max(1, Math.ceil((end - new Date(today() + 'T00:00:00')) / 86400000));
   if ($('perDay')) $('perDay').innerHTML = `接下来 ${daysLeft} 天，每天大约还能花 <b>${money(Math.max(0, left) / daysLeft)}</b>`;
 
